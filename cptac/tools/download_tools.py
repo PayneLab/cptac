@@ -8,6 +8,7 @@ import cptac
 from cptac.exceptions import *
 import pandas as pd
 import os.path as path
+from urllib.parse import unquote
 
 # Set directory constants
 DATA_DIR = os.path.join(cptac.CPTAC_BASE_DIR, "data")
@@ -65,11 +66,11 @@ def init_files() -> None:
         
         #Download some other necessary files
         if not os.path.isfile(acetyl_mapping_path):
-            for num in range(0, len(BUCKET) - 1):
+            for num in range(0, len(BUCKET)):
                 if BUCKET[num]['key'] == 'cptac_genes.csv':
                     get_data(BUCKET[num]['links']['self'], acetyl_mapping_path)
         if not os.path.isfile(brca_mapping_path):
-            for num in range(0, len(BUCKET) - 1):
+            for num in range(0, len(BUCKET)):
                 if BUCKET[num]['key'] == 'brca_mapping.csv':
                     get_data(BUCKET[num]['links']['self'], brca_mapping_path)
         if not os.path.isfile(index_path):
@@ -121,7 +122,7 @@ def download(cancer: str, source: str, dtype: str, data_file: str) -> bool:
     else:  
         try:
             repo_data = fetch_repo_data()
-            for num in range(0, len(repo_data['files']) - 1):
+            for num in range(0, len(repo_data['files'])):
                     if repo_data['files'][num]['key'] == file_name:
                         get_data(repo_data['files'][num]['links']['self'], output_file)
             # Verify checksum
@@ -185,7 +186,7 @@ def get_data(url: str, subfolder: str = '', num_threads: int = 4) -> str:
     """
     repo_data = fetch_repo_data()
 
-    file_name = url.split('/')[-2]
+    file_name = unquote(url.split('/')[-2])
     file_size = None # Initialize file_size
     for num in range(0, len(repo_data['files'])):
         if repo_data['files'][num]['key'] == file_name:
@@ -194,9 +195,15 @@ def get_data(url: str, subfolder: str = '', num_threads: int = 4) -> str:
     
     if file_name == "index.tsv":
         file_size = 30203
-        chunk_size = file_size // num_threads
-    else:
-        chunk_size = file_size // num_threads
+    elif file_size is None:
+        head_resp = requests.head(url, headers=AUTH_HEADER, allow_redirects=True)
+        head_resp.raise_for_status()
+        content_length = head_resp.headers.get("Content-Length")
+        if content_length is not None:
+            file_size = int(content_length)
+        else:
+            raise DownloadFailedError(f"Could not determine file size for '{file_name}' from {url}")
+    chunk_size = file_size // num_threads
 
     # Create an empty file with the same size as the file to be downloaded
     with open(os.path.join(DATA_DIR, subfolder), 'wb') as data_file:
